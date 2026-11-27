@@ -1,0 +1,8 @@
+{
+  "name": "orderplatform",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.14.0 <25" },
+  "scripts": { "start": "node server.mjs", "test": "node --test tests/*.test.mjs", "backup": "node scripts/backup.mjs", "package": "node scripts/package.mjs", "check:deployment": "node scripts/check-deployment.mjs" }
+}

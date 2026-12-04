@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24.14.0 <25" },
-  "scripts": { "start": "node server.mjs", "serve:local": "node --env-file-if-exists=.data/local.env scripts/serve-local.mjs", "test": "node --test tests/*.test.mjs", "backup": "node scripts/backup.mjs", "package": "node scripts/package.mjs", "check:deployment": "node scripts/check-deployment.mjs" }
+  "scripts": { "start": "node server.mjs", "serve:local": "node --env-file-if-exists=.data/local.env scripts/serve-local.mjs", "test": "node --test tests/*.test.mjs", "backup": "node scripts/backup.mjs", "package": "node scripts/package.mjs", "check:deployment": "node scripts/check-deployment.mjs", "check:lan-entry": "node scripts/check-lan-entry.mjs", "preview": "node scripts/preview.mjs" }
 }

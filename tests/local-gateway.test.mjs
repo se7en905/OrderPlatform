@@ -5,7 +5,9 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { execFile } from 'node:child_process';
+import { execFile,spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { request as httpsRequest } from 'node:https';
 import { localGatewayConfig,clientAllowed,localGatewayHandler } from '../lib/local-gateway.mjs';
 
 const base={port:4391,backendPort:4392,addresses:['127.0.0.1','192.168.21.42','192.168.25.246'],allowedNetworks:['192.168.21.0/24','192.168.25.0/24'],tlsKey:'/private/test/server.key',tlsCert:'/private/test/server.pem'};
@@ -50,6 +52,34 @@ test('端口冲突时本机部署在触碰业务数据库前退出，不停止�
   const config={...base,addresses:['127.0.0.1'],backendPort:busy.address().port},file=path.join(dir,'deployment.json');await fs.writeFile(file,JSON.stringify(config),{mode:0o600});
   await assert.rejects(promisify(execFile)(process.execPath,['scripts/serve-local.mjs'],{cwd:root,env:{...process.env,ORDERPLATFORM_LOCAL_CONFIG:file,ORDERPLATFORM_DATA_DIR:path.join(dir,'must-not-create')}}),error=>error.stderr.includes('端口已占用'));
   await assert.rejects(fs.access(path.join(dir,'must-not-create')));assert.equal(await(await fetch(`http://127.0.0.1:${config.backendPort}`)).text(),'unrelated');
+});
+
+test('一个登记网卡地址缺席时现有入口仍能启动并保持业务门禁',async t=>{
+  const dir=await fs.mkdtemp(path.join(tmpdir(),'orderplatform-partial-bind-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const tlsKey=path.join(dir,'server.key'),tlsCert=path.join(dir,'server.pem');
+  await promisify(execFile)('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=isolated','-addext','subjectAltName=IP:127.0.0.1','-keyout',tlsKey,'-out',tlsCert]);
+  const ports=await Promise.all([0,1].map(async()=>{
+    const reservation=http.createServer();
+    await new Promise(resolve=>reservation.listen(0,'127.0.0.1',resolve));
+    return reservation;
+  }));
+  const [port,backendPort]=ports.map(server=>server.address().port);
+  await Promise.all(ports.map(server=>new Promise(resolve=>server.close(resolve))));
+  const file=path.join(dir,'deployment.json');
+  await fs.writeFile(file,JSON.stringify({...base,port,backendPort,addresses:['127.0.0.1','192.168.254.254'],allowedNetworks:['192.168.254.0/24'],tlsKey,tlsCert}),{mode:0o600});
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('ORDERPLATFORM_')));
+  const child=spawn(process.execPath,['scripts/serve-local.mjs'],{cwd:root,env:{...env,ORDERPLATFORM_LOCAL_CONFIG:file,ORDERPLATFORM_DATA_DIR:path.join(dir,'data')}});
+  const exited=once(child,'exit');
+  try{
+    await Promise.race([once(child.stdout,'data',{signal:AbortSignal.timeout(5000)}),exited.then(()=>{throw Error('隔离服务提前退出')})]);
+    const ca=await fs.readFile(tlsCert);
+    const status=await new Promise((resolve,reject)=>{
+      const req=httpsRequest(`https://127.0.0.1:${port}/api/projects`,{ca},res=>{res.resume();resolve(res.statusCode)});
+      req.on('error',reject);req.setTimeout(3000,()=>req.destroy(Error('隔离请求超时')));req.end();
+    });
+    assert.equal(status,503);
+  }finally{child.kill();await exited}
 });
 
 test('开发启动器同样先取得端口，误启动不触碰现有服务的业务数据库',async t=>{
